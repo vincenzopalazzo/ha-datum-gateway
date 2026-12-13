@@ -7,9 +7,13 @@ from datetime import timedelta
 import logging
 from typing import Any
 
+import aiohttp
+from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
+
+from .const import REQUEST_TIMEOUT
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -24,20 +28,24 @@ _PATHS = (
 class DatumGatewayCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     """Read the public /v1 stats. Never calls /v1/configuration or /v1/coinbaser."""
 
-    def __init__(self, hass: HomeAssistant, url: str) -> None:
-        self.url = url.rstrip("/")
+    def __init__(self, hass: HomeAssistant, entry: ConfigEntry) -> None:
+        self.url = entry.data["url"].rstrip("/")
         super().__init__(
             hass,
             _LOGGER,
             name="DATUM Gateway",
             update_interval=timedelta(seconds=30),
+            config_entry=entry,
         )
 
     async def _fetch(self, path: str) -> dict[str, Any] | None:
         session = async_get_clientsession(self.hass)
+        client_timeout = aiohttp.ClientTimeout(total=REQUEST_TIMEOUT)
         try:
-            async with asyncio.timeout(10):
-                async with session.get(f"{self.url}{path}") as resp:
+            async with asyncio.timeout(REQUEST_TIMEOUT):
+                async with session.get(
+                    f"{self.url}{path}", timeout=client_timeout
+                ) as resp:
                     if resp.status == 404:
                         return None
                     resp.raise_for_status()

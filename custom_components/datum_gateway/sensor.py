@@ -165,7 +165,7 @@ class DatumSensor(CoordinatorEntity[DatumGatewayCoordinator], SensorEntity):
 
     @property
     def native_value(self):
-        data = self.coordinator.data
+        data = self.coordinator.data or {}
         return reading(
             data.get("stats") or {},
             data.get("stratum") or {},
