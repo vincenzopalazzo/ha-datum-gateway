@@ -44,5 +44,6 @@ class DatumReadySensor(CoordinatorEntity[DatumGatewayCoordinator], BinarySensorE
 
     @property
     def is_on(self) -> bool | None:
-        stats = self.coordinator.data.get("stats") or {}
+        data = self.coordinator.data or {}
+        stats = data.get("stats") or {}
         return is_ready(stats.get("ready"))

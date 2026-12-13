@@ -59,6 +59,59 @@ Estimated hashrate is the gateway's own figure in TH/s. A miner at a few hundred
 
 Share counters reset when the gateway process restarts. They count pool responses, not local Stratum acceptance.
 
+## Troubleshooting / startup
+
+Home Assistant must not wait on a slow or offline gateway during bootstrap. From **0.1.1** onward, setup finishes as soon as entities are registered; the first poll runs in the background (each HTTP call is capped at 10 seconds). Until the gateway answers, entities stay **unavailable** and the log may show `DATUM Gateway did not answer /v1/decentralized_client_stats` on the 30-second poll interval. That is expected when the host is down or on another network.
+
+If many gateways are configured, a bad URL still does not block other integrations from loading.
+
+### Optional: notify when the built-in MCP API is missing after restart
+
+Some installations use Home Assistant’s built-in `mcp_server` integration (`/api/mcp`). If another integration stalls stage-2 setup, `mcp_server` may never finish loading until a manual restart. The snippet below is **opt-in documentation only** — it is not installed by this component. Adjust the URL if Home Assistant is not on `localhost:8123`. Do not put long-lived tokens in automations; this example only checks for HTTP 404.
+
+Requires the [REST](https://www.home-assistant.io/integrations/rest/) integration (or equivalent).
+
+```yaml
+# configuration.yaml (example sensor)
+rest:
+  - resource: "http://127.0.0.1:8123/api/mcp"
+    method: GET
+    scan_interval: 300
+    sensor:
+      - name: "Home Assistant MCP endpoint"
+        value_template: "{{ value }}"
+        json_attributes:
+          - error
+        # Treat missing route (404) as "not_served"
+        availability: "{{ value is defined }}"
+```
+
+```yaml
+# automations.yaml (example — runs once after boot, then waits 5 minutes)
+- id: check_ha_mcp_after_restart
+  alias: Notify if HA MCP API not available after restart
+  mode: single
+  trigger:
+    - platform: homeassistant
+      event: start
+  action:
+    - delay: "00:05:00"
+    - service: persistent_notification.create
+      data:
+        title: "Home Assistant MCP check"
+        message: >-
+          If REST sensor sensor.home_assistant_mcp_endpoint is unavailable or
+          reports 404, enable the mcp_server integration and check Settings →
+          System → Logs for integrations that timed out during startup.
+      # Or use notify.mobile_app if you prefer a phone alert:
+      # - service: notify.mobile_app_your_phone
+      #   data:
+      #     title: "HA MCP API missing"
+      #     message: "Check /api/mcp and startup logs."
+```
+
+For a stricter check, use a small shell or Python script in a `command_line` sensor that returns `0` when `curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8123/api/mcp` is not `404`, and trigger the automation when that sensor is not `0`.
+
 ## Development
 
 ```bash
@@ -66,4 +119,11 @@ python3 tests/test_parser.py
 python3 -m py_compile custom_components/datum_gateway/*.py
 ```
 
-The parser has no Home Assistant dependency. The component itself is not executed by that test.
+With Home Assistant available in the environment:
+
+```bash
+pip install pytest pytest-asyncio pytest-homeassistant-custom-component
+pytest tests/
+```
+
+The parser has no Home Assistant dependency. Coordinator tests use the pytest-homeassistant `hass` fixture.
